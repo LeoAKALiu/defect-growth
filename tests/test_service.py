@@ -293,11 +293,14 @@ class MqttTests(Case):
         for version in (None, types.SimpleNamespace(VERSION2=2)):
             paho = types.ModuleType("paho.mqtt.client")
             paho.Client = Client
+            paho.topic_matches_sub = lambda sub, topic: sub == "growth/#" or sub == topic
             if version:
                 paho.CallbackAPIVersion = version
             names = {"paho": types.ModuleType("paho"), "paho.mqtt": types.ModuleType("paho.mqtt")}
             names["paho.mqtt"].client = paho
             with mock.patch.dict(sys.modules, {**names, "paho.mqtt.client": paho}):
+                with self.assertRaises(ValueError):  # it would answer its own results without end
+                    run_mqtt(self.service, "box", 1883, request_topic="growth/#")
                 run_mqtt(self.service, "box", 1883, "user", "secret")
             got = [published.get(timeout=20) for _ in range(3)]
             self.assertEqual([r["status"] for _, r, _ in got], ["error", "error", "no_level_yet"])

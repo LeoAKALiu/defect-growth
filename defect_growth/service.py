@@ -111,6 +111,9 @@ def run_mqtt(
         raise ValueError(f"not a topic to publish to: {result_topic!r}")
     import paho.mqtt.client as mqtt
 
+    if mqtt.topic_matches_sub(request_topic, result_topic):
+        raise ValueError(f"{request_topic!r} would bring the results back as requests")
+
     jobs = queue.Queue()
     version = getattr(mqtt, "CallbackAPIVersion", None)  # paho-mqtt 2 asks for it, 1.6 has none
     client = mqtt.Client(version.VERSION2) if version else mqtt.Client()
