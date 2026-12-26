@@ -34,6 +34,8 @@ class Service:
     def __init__(self, folder, matcher=None, tracker=None):
         self.folder, self.matcher, self.tracker = Path(folder), matcher, tracker
         self.folder.mkdir(parents=True, exist_ok=True)
+        # A site is read, measured for seconds and written back: two threads would lose repeats
+        self.lock = threading.Lock()
 
     def handle(self, request):
         """Result of one request, ready for strict JSON. Never raises: see status and reason."""
@@ -44,7 +46,8 @@ class Service:
         keys = ("change_percent", "certainty", "alarm_level_percent")
         out.update(status="error", **dict.fromkeys(keys), repeat_pairs=0)
         try:
-            self._handle(given, out)
+            with self.lock:
+                self._handle(given, out)
         except Exception as e:
             out.update(status="error", reason=" ".join(f"{type(e).__name__}: {e}".split()))
             # The traceback only where neither the request nor a file explains the error
@@ -103,6 +106,9 @@ def run_mqtt(
     result_topic="growth/result",
 ):
     """Answer every request on request_topic with a result on result_topic; does not return."""
+    if not result_topic or set("+#") & set(result_topic):
+        # publish would raise in the one worker and leave a service that never answers
+        raise ValueError(f"not a topic to publish to: {result_topic!r}")
     import paho.mqtt.client as mqtt
 
     jobs = queue.Queue()

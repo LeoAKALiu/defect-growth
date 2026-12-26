@@ -13,14 +13,14 @@ No camera positions, no 3D model, no markers and no training are needed. The pho
 
 ## Install
 
-Python 3.10 or later. An NVIDIA card is strongly advised. From the root of this repository:
+Python 3.10 or later; on Linux 3.10 to 3.13, because `fused-local-corr`, which RoMa v2 needs there, has no build for 3.14 yet. An NVIDIA card is strongly advised. From the root of this repository:
 
 ```sh
 python -m pip install torch==2.11.0 torchvision==0.26.0
 python -m pip install ".[models,mqtt]"
 ```
 
-Choose the PyTorch build for your card on [pytorch.org](https://pytorch.org/get-started/locally/). Other versions may work; the code was checked with this one and with `transformers` 5.20 and 5.27. Leave out `mqtt` if you do not need it. The weights of both networks are downloaded at the first use, so the first run needs the internet.
+Choose the PyTorch build for your card on [pytorch.org](https://pytorch.org/get-started/locally/). Other versions may work; [Limits](#limits) says what was checked. Leave out `mqtt` if you do not need it. The weights of both networks are downloaded at the first use, so the first run needs the internet.
 
 Try it on two drawn pictures. No photo, card or network is needed; `--real` runs the networks.
 
@@ -120,7 +120,7 @@ The result comes on `growth/result`, one for each request, in the order of arriv
 
 The service connects again by itself when the broker was away. Requests wait in memory only: send a request again if no result arrives. Sending it twice does no harm. Whoever may publish can make the service open files and change the alarm levels, and the connection is not encrypted. Use a password and a closed network.
 
-In your own program, `defect_growth.service.Service("sites").handle(request)` takes and returns the same messages as Python dicts. Let only one program at a time write to a folder.
+In your own program, `defect_growth.service.Service("sites").handle(request)` takes and returns the same messages as Python dicts. Create one `Service` and use it for all requests: calls from several threads then wait for each other. Let only one program at a time write to a folder.
 
 ## Read the result
 
@@ -135,12 +135,13 @@ In your own program, `defect_growth.service.Service("sites").handle(request)` ta
 
 ## Limits
 
+- **This package has not been run with both networks together yet, nor on a card.** Checked so far: the computation with stand-ins for the networks, SAM 2.1 alone on a CPU (PyTorch 2.11.0, `transformers` 5.20 and 5.27), and RoMa v2 alone on a CPU with smaller pictures than the package uses. So run `python examples/synthetic.py --real` first and compare with the numbers under [Install](#install). The tests and the speed named below are those of the research code from which this package was made.
 - An alarm is a candidate for inspection. It is not a rate of deterioration and not a safety decision.
 - The method was tested on photographs in which nothing had grown, and on the same photographs with simulated growth. It was **never tested on real growth with an independent reference**.
 - It is made for areas: spalling, exposed rebar, corrosion. **Hairline cracks cannot be measured** with it.
 - New damage beside the old extent can be measured too small.
 - It sees the visible area only, not the depth.
-- Not tested on Jetson. RoMa v2 asks for `fused-local-corr` on Linux, which has no ARM build, so the install command above fails there. The package is optional: install PyTorch, `einops`, `pillow`, `rich`, `tqdm` and `transformers`, then RoMa v2 with `pip install --no-deps`.
+- Not tested on Jetson. RoMa v2 asks for `fused-local-corr` on Linux, which has no ARM build, so the install command above fails there. The package is optional: install PyTorch, `torchvision`, `einops`, `pillow`, `rich`, `tqdm` and `transformers`, then RoMa v2 with `pip install --no-deps`.
 - Speed: the registration took about four minutes for about 110 pairs and 3.6 GiB of memory on an RTX 4090.
 
 ## Tests

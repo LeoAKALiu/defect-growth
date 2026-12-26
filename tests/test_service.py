@@ -1,12 +1,15 @@
 import csv
+import io
 import json
 import logging
 import math
 import queue
 import sys
 import threading
+import time
 import types
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -14,7 +17,7 @@ from unittest import mock
 import cv2
 import numpy as np
 
-from defect_growth.__main__ import PAIR, RESULT, batch, main
+from defect_growth.__main__ import BOX, PAIR, RESULT, batch, main
 from defect_growth.service import Service, run_mqtt
 from defect_growth.site import Site
 
@@ -141,6 +144,17 @@ class ServiceTests(Case):
             self.repeats(2)
             self.assertEqual((a.call_count, b.call_count), (1, 1))
 
+    def test_threads_share_a_service(self):
+        def slow(*args):
+            time.sleep(0.05)
+            return Matcher()(*args)
+
+        self.service.matcher = slow
+        with ThreadPoolExecutor(2) as pool:
+            out = list(pool.map(lambda i: self.ask(repeat=True, defect=f"d{i}"), range(6)))
+        self.assertEqual({r["status"] for r in out}, {"repeat_recorded"})
+        self.assertEqual(Site(self.service.folder / "BR-1.json").n, 6)
+
     def test_damaged_site_file_is_kept(self):
         self.repeats(1)
         path = self.service.folder / "BR-1.json"
@@ -150,6 +164,39 @@ class ServiceTests(Case):
 
 
 class BatchTests(Case):
+    def command(self, *ids, matcher=Matcher):
+        """The command on one repeat pair for each id, with a console that knows Latin letters."""
+        pairs, results = self.dir / "pairs.csv", self.dir / "results.csv"
+        with pairs.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, PAIR, extrasaction="ignore")
+            writer.writeheader()
+            for i in ids:
+                r = self.request(id=i, defect=i, repeat="true")
+                writer.writerow({**r, **dict(zip(BOX, r["box"]))})
+        with (
+            mock.patch("defect_growth.__main__.Matcher", matcher),
+            mock.patch("defect_growth.__main__.Tracker", Tracker),
+            mock.patch("sys.stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252")),
+        ):
+            main(["batch", str(pairs), str(results), "--folder", str(self.dir / "sites")])
+        with results.open(encoding="utf-8-sig", newline="") as f:
+            self.assertEqual([r["id"] for r in csv.DictReader(f)], [*ids])
+        return results
+
+    def test_no_row_without_the_models(self):
+        with self.assertRaises(ModuleNotFoundError):
+            self.command("r1", matcher=mock.Mock(side_effect=ModuleNotFoundError("torch")))
+        self.assertFalse((self.dir / "results.csv").exists())
+
+    def test_id_that_the_console_cannot_show(self):
+        self.command("r1", "缺陷é", "r3")
+
+    def test_resume_after_a_spreadsheet(self):
+        results = self.command("r1", "r2")
+        saved = b"\xef\xbb\xbf" + results.read_bytes().replace(b"\n", b"\r\n")
+        results.write_bytes(saved + b"r3,BR")
+        self.assertTrue(self.command("r1", "r2", "r3").read_bytes().startswith(saved + b"r3,BR-1"))
+
     def test_resume(self):
         pairs, results = self.dir / "pairs.csv", self.dir / "results.csv"
         with pairs.open("w", encoding="utf-8-sig", newline="") as f:
@@ -211,6 +258,11 @@ class CommandTests(Case):
 
 
 class MqttTests(Case):
+    def test_topic_that_cannot_be_published_to(self):
+        for topic in ("", "growth/#", "growth/+/result"):
+            with self.subTest(topic), self.assertRaises(ValueError):
+                run_mqtt(self.service, "box", 1883, result_topic=topic)
+
     def test_requests_and_reconnect(self):
         published, subscribed, clients = queue.Queue(), [], []
 

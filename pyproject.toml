@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "defect-growth"
 version = "0.1.0"
 description = "Measure the growth of surface defects from two photographs"
 requires-python = ">=3.10"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 dependencies = ["numpy>=1.24", "opencv-python-headless>=4.8"]
 

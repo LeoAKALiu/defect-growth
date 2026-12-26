@@ -1,12 +1,14 @@
 """Measure the growth of surface defects from two photographs."""
 
 import argparse
+import codecs
 import contextlib
 import csv
 import io
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 
 from .core import measure, read_photo
@@ -26,12 +28,13 @@ FLAG = {"": False, "0": False, "false": False, "1": True, "true": True}
 def finished(path):
     """Ids already in a results table. A row cut off by a crash is removed and measured again."""
     data, head = path.read_bytes() if path.exists() else b"", ",".join(RESULT).encode()
-    if not (data.startswith(head) or head.startswith(data)):
+    text = data.removeprefix(codecs.BOM_UTF8)  # Excel adds the mark when it saves the table
+    if not (text.startswith(head) or head.startswith(text)):
         raise ValueError(f"{path} exists and is not a table of results")
     whole = data[: data.rfind(b"\n") + 1]
     if whole != data:
         os.truncate(path, len(whole))
-    return {row["id"] for row in csv.DictReader(io.StringIO(whole.decode("utf-8"), newline=""))}
+    return {row["id"] for row in csv.DictReader(io.StringIO(whole.decode("utf-8-sig"), newline=""))}
 
 
 def batch(pairs, results, service):
@@ -88,7 +91,10 @@ def main(argv=None):
             values = {k: v if k == "status" else plain(v) for k, v in result.items()}
             print(json.dumps(values, allow_nan=False))
         elif args.command == "batch":
-            batch(args.pairs, args.results, Service(args.folder))
+            # An id that the console cannot show must not stop the run
+            sys.stdout.reconfigure(errors="backslashreplace")
+            # The models first: without them every row would be written as a finished error
+            batch(args.pairs, args.results, Service(args.folder, Matcher(), Tracker()))
         else:
             password = os.environ.get("DEFECT_GROWTH_MQTT_PASSWORD")
             topics = args.request_topic, args.result_topic
