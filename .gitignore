@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.ruff_cache/
+# Photographs, weights and the data of a site stay out of the repository
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.csv
+*.json
+*.pt
+*.pth
+*.safetensors
+.env*

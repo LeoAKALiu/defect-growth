@@ -1,0 +1,159 @@
+# Defect growth
+
+Has this spall, this patch of exposed rebar or this rust stain become larger since the last visit? Give two photographs and one box around the defect in the earlier photo. You get the change of the visible defect area in per cent, and an alarm if the change is larger than what the method shows on your structure when nothing has grown.
+
+No camera positions, no 3D model, no markers and no training are needed. The photos may be taken from different positions and distances.
+
+## How it works
+
+1. **Register.** RoMa v2 finds the place of the defect in the later photo. If it is not sure, the pair is **refused**: there is no measurement.
+2. **Same scale.** Both photos are brought to the scale of the one that shows the defect more coarsely.
+3. **One outline.** SAM 2.1 outlines the defect once, in the earlier photo, and carries that outline into the later one. So both areas follow one decision about where the defect ends.
+4. **Alarm level.** Pairs taken on the same day, where nothing has grown, show how large the false changes are on your structure. Only a change above that level is reported as growth.
+
+## Install
+
+Python 3.10 or later. An NVIDIA card is strongly advised. From the root of this repository:
+
+```sh
+python -m pip install torch==2.11.0 torchvision==0.26.0
+python -m pip install ".[models,mqtt]"
+```
+
+Choose the PyTorch build for your card on [pytorch.org](https://pytorch.org/get-started/locally/). Other versions may work; the code was checked with this one and with `transformers` 5.20 and 5.27. Leave out `mqtt` if you do not need it. The weights of both networks are downloaded at the first use, so the first run needs the internet.
+
+Try it on two drawn pictures. No photo, card or network is needed; `--real` runs the networks.
+
+```sh
+python examples/synthetic.py
+```
+
+```text
+same day: measured, certainty 1.00, change +0.2 %
+grown by 50 %: measured, certainty 1.00, change +50.0 %
+```
+
+## First, the repeat pairs
+
+Without them there is no alarm level, and so no alarm.
+
+- Photograph **at least 9 defects twice on one day**. About 30 is better: with 9, a single bad pair spoils the level.
+- Take the second photo **from a different position**, as will happen at the next visit. The same photo given twice makes the level too low.
+- Use the **same camera, settings and way of transfer** as at the later visits.
+- Keep the whole defect in both photos.
+- Collect them for each site. A level from one structure does not hold for another.
+
+Each defect counts once: a newer repeat of a defect replaces the older one. A refused pair does not count, so take a few more than you need. A pair in which the defect gets no outline counts as an unlimited false change.
+
+With 9 to 18 pairs the level is the largest false change. In general it is the change at rank `ceil((n + 1) × 0.9)`. Expect up to 1 in 20 unchanged defects to raise a false alarm if false changes go up as often as down, and up to 1 in 10 otherwise.
+
+## Many pairs at once
+
+Write a table `pairs.csv` with **the repeat pairs first**, because rows are handled from top to bottom:
+
+```csv
+id,site,defect,reference,x0,y0,x1,y1,photo,repeat
+r01,bridge-7,spall-01,may/0012.jpg,1410,880,1720,1130,may/0057.jpg,true
+v01,bridge-7,spall-01,may/0012.jpg,1410,880,1720,1130,october/0031.jpg,false
+```
+
+```sh
+python -m defect_growth batch pairs.csv results.csv --folder sites
+```
+
+- `x0,y0,x1,y1` is the box in `reference`, in pixels from the top left corner of **the photo as stored**. The EXIF rotation is ignored; some viewers apply it.
+- Paths start at the folder in which you run the command.
+- `site` may hold letters, digits, `-` and `_`. The repeat changes of a site are kept in `sites/<site>.json`. Keep a copy of this folder.
+- A run that was stopped goes on where it ended: an `id` that is already in `results.csv` is skipped, errors included. Delete a row to measure it again.
+
+## One pair
+
+```sh
+python -m defect_growth measure may/0012.jpg october/0031.jpg --box 1410 880 1720 1130
+```
+
+This prints one line of JSON, without an alarm level. From Python:
+
+```python
+from defect_growth import level, measure, read_photo
+from defect_growth.models import Matcher, Tracker
+
+matcher, tracker = Matcher(), Tracker()
+A, B = read_photo("may/0012.jpg"), read_photo("october/0031.jpg")
+m = measure(A, B, (1410, 880, 1720, 1130), matcher, tracker)
+print(m["status"], m["percent"])
+```
+
+| Key | Meaning |
+| --- | --- |
+| `status` | `measured`, `refused` (not registered) or `no_outline` (no outline in one photo) |
+| `change` | `ln(area B / area A)`. `None` if refused, plus or minus infinity without an outline |
+| `percent` | The same change in per cent of the earlier area, or `None` |
+| `certainty` | Of the registration at the defect, 0 to 1. Refused below 0.5 |
+| `scale` | Pixels of B for one pixel of A at the defect, or `None` if refused |
+| `area_a`, `area_b` | Areas in pixels at the common scale |
+
+`level([change, ...])` gives the alarm level from the changes of your repeat pairs. It is infinite with fewer than 9.
+
+## As a service over MQTT
+
+For a box next to a drone dock or an inspection server. You need a broker, for example Mosquitto.
+
+```sh
+export DEFECT_GROWTH_MQTT_PASSWORD=...
+python -m defect_growth serve --host localhost --port 1883 --folder sites --username inspector
+```
+
+Publish a request to `growth/request`. The paths are read on the machine of the service. `repeat` may be left out and is then `false`.
+
+```json
+{"id": "v01", "site": "bridge-7", "defect": "spall-01", "reference": "/data/may/0012.jpg", "box": [1410, 880, 1720, 1130], "photo": "/data/october/0031.jpg", "repeat": false}
+```
+
+The result comes on `growth/result`, one for each request, in the order of arrival. The numbers here are an example:
+
+```json
+{"id": "v01", "site": "bridge-7", "defect": "spall-01", "status": "growth_alarm", "change_percent": 41.3, "certainty": 0.98, "alarm_level_percent": 18.2, "repeat_pairs": 27, "seconds": 2.9}
+```
+
+`change_percent` is `null` if there is no measurement or no outline. `alarm_level_percent` is `null` if there is no level. With `not_measured` and `error` a text `reason` is added. `--request-topic` and `--result-topic` change the topics.
+
+The service connects again by itself when the broker was away. Requests wait in memory only: send a request again if no result arrives. Sending it twice does no harm. Whoever may publish can make the service open files and change the alarm levels, and the connection is not encrypted. Use a password and a closed network.
+
+In your own program, `defect_growth.service.Service("sites").handle(request)` takes and returns the same messages as Python dicts. Let only one program at a time write to a folder.
+
+## Read the result
+
+| `status` | Meaning | What to do |
+| --- | --- | --- |
+| `growth_alarm` | The change is above the alarm level | Look at the defect |
+| `no_growth_shown` | The change is not above the level. **This is not "no growth"**: smaller growth stays hidden | Compare with `alarm_level_percent`: that is what could be missed |
+| `not_measured` | Not registered, or no outline. **This is not "no growth"** either | Look at the photos, or take a new one |
+| `no_level_yet` | Fewer than 9 repeat pairs, or too many of them without an outline | Collect repeat pairs |
+| `repeat_recorded` | The false change was added to the site | |
+| `error` | Bad request, unreadable photo or a fault in the program | Read `reason` |
+
+## Limits
+
+- An alarm is a candidate for inspection. It is not a rate of deterioration and not a safety decision.
+- The method was tested on photographs in which nothing had grown, and on the same photographs with simulated growth. It was **never tested on real growth with an independent reference**.
+- It is made for areas: spalling, exposed rebar, corrosion. **Hairline cracks cannot be measured** with it.
+- New damage beside the old extent can be measured too small.
+- It sees the visible area only, not the depth.
+- Not tested on Jetson. RoMa v2 asks for `fused-local-corr` on Linux, which has no ARM build, so the install command above fails there. The package is optional: install PyTorch, `einops`, `pillow`, `rich`, `tqdm` and `transformers`, then RoMa v2 with `pip install --no-deps`.
+- Speed: the registration took about four minutes for about 110 pairs and 3.6 GiB of memory on an RTX 4090.
+
+## Tests
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The tests need only `numpy` and `opencv-python-headless`. Stand-ins replace the two networks.
+
+## License
+
+[MIT](LICENSE) for the code in this repository. It contains no code and no weights of the networks:
+
+- [RoMa v2](https://github.com/Parskatt/RoMaV2): code under MIT. Its DINOv3 part is under [Meta's DINOv3 licence](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md). Read it before commercial use.
+- [SAM 2.1](https://huggingface.co/facebook/sam2.1-hiera-large): Apache-2.0.

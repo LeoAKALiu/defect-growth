@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "defect-growth"
+version = "0.1.0"
+description = "Measure the growth of surface defects from two photographs"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+readme = "README.md"
+dependencies = ["numpy>=1.24", "opencv-python-headless>=4.8"]
+
+[project.optional-dependencies]
+# The commit of the RoMa v2 release v2.0.1
+models = [
+    "romav2 @ git+https://github.com/Parskatt/RoMaV2@95c9968145c8906b7b59383258e9f73b02853d89",
+    "transformers>=5.20",
+]
+mqtt = ["paho-mqtt>=1.6"]
+
+[tool.setuptools]
+packages = ["defect_growth"]
+
+[tool.ruff]
+line-length = 100
