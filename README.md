@@ -135,14 +135,16 @@ In your own program, `defect_growth.service.Service("sites").handle(request)` ta
 
 ## Limits
 
-- **This package has not been run with both networks together yet, nor on a card.** Checked so far: the computation with stand-ins for the networks, SAM 2.1 alone on a CPU (PyTorch 2.11.0, `transformers` 5.20 and 5.27), and RoMa v2 alone on a CPU with smaller pictures than the package uses. So run `python examples/synthetic.py --real` first and compare with the numbers under [Install](#install). The tests and the speed named below are those of the research code from which this package was made.
+- Checked with both networks on Windows with an RTX 5090 laptop card, Python 3.12, PyTorch 2.11.0 and `transformers` 5.27: `examples/synthetic.py --real` gives +0.9 % and +49.9 %, and 50 pairs of drone photos give the same changes as the research code from which this package was made. On another computer the same pair can give a slightly different change (up to 5 percentage points in 18 pairs, below 1 in 12 of them), so measure the repeat pairs and the later pairs on the same one. Linux was used for the research code only, and the MQTT service was tested with one local broker.
 - An alarm is a candidate for inspection. It is not a rate of deterioration and not a safety decision.
 - The method was tested on photographs in which nothing had grown, and on the same photographs with simulated growth. It was **never tested on real growth with an independent reference**.
 - It is made for areas: spalling, exposed rebar, corrosion. **Hairline cracks cannot be measured** with it.
 - New damage beside the old extent can be measured too small.
+- Take the later photo from **about the same distance and in similar light**. In a trial on a building, all 50 pairs flown the same way were measured. Of 73 pairs with the second photo taken from 1.7 to 4.8 times the distance and into dusk, 15 were refused and 6 lost the outline, and no useful alarm level was left.
+- Draw the box on **one flat face**. On an edge or a slab that sticks out, the outline can run onto the next face when the direction changes, and this looks like growth.
 - It sees the visible area only, not the depth.
 - Not tested on Jetson. RoMa v2 asks for `fused-local-corr` on Linux, which has no ARM build, so the install command above fails there. The package is optional: install PyTorch, `torchvision`, `einops`, `pillow`, `rich`, `tqdm` and `transformers`, then RoMa v2 with `pip install --no-deps`.
-- Speed: the registration took about four minutes for about 110 pairs and 3.6 GiB of memory on an RTX 4090.
+- Speed and memory: about 3 seconds for a pair of 12-megapixel photos and up to 11 GiB on the laptop card above (PyTorch for Windows is built without flash attention). On Linux with an RTX 4090 the registration alone took about 2 seconds and 3.6 GiB.
 
 ## Tests
 
