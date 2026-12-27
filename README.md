@@ -122,6 +122,55 @@ The service connects again by itself when the broker was away. Requests wait in 
 
 In your own program, `defect_growth.service.Service("sites").handle(request)` takes and returns the same messages as Python dicts. Create one `Service` and use it for all requests: calls from several threads then wait for each other. Let only one program at a time write to a folder.
 
+## In a drone system
+
+`defect_growth.drone.DroneLink` connects any drone system to the measuring. It knows no vehicle, broker or cloud: your program tells it which defects a photo shows and where the file is, and it sends one request for each defect. It works on a thread of its own. Its calls never raise, and all but `close` return at once, so it cannot hold up or stop a flight.
+
+```python
+import json
+from defect_growth.drone import DroneLink
+
+link = DroneLink(send=lambda request: client.publish("growth/request", json.dumps(request), qos=1))
+
+link.plan(defects)           # before the flight: all defects of the plan
+link.expect(shot, defects)   # before `taken`: the defects that this photo shows
+link.taken(shot, file)       # the file is here, also if the drone is long gone
+link.close()                 # after the last file: waits until all requests are sent
+```
+
+A defect is what an earlier inspection left behind:
+
+```json
+{"site": "bridge-7", "defect": "spall-01", "reference": "may/0012.jpg", "box": [1410, 880, 1720, 1130], "repeat": false}
+```
+
+- **`send`** gets each request as a dict, one at a time and only once, also if it raises. Publish it as above and read the answers on `growth/result`, or measure on the same computer: `send=lambda request: show(service.handle(request))`, where `show` is yours.
+- **`shot`** is any text or number that belongs to one photo and that you find again with its file. Give all defects of a photo in one call. If you know the stop only when the file is here, call `expect` and `taken` one after the other. **Never guess the number of the next photo**: after one failed photo, all later ones would be measured with the defects of other stops.
+- **`fetch`** is for reference photos that lie in a cloud: `DroneLink(send, fetch=download, folder="references")`. Then `reference` is the key, and `download(key, path)` writes the whole file or raises. The file stays in `folder` for later flights, so a changed photo needs a new key.
+- Give `send` and `download` a time limit. While one of them hangs, all later requests wait, and `close` too.
+- What goes wrong is written to the Python log `defect_growth.drone`: a defect that is not complete, a photo that was not expected, a download that failed.
+- The `id` of a request is the name of the photo file and a number, for example `DJI_0031-0`. Use file names that do not repeat.
+- `drone.py` needs only the standard library. For a drone computer without the other packages, copy this one file and write `from drone import DroneLink`. A request holds full paths on the computer of the link. If the measuring runs on another one, use a folder that both see under the same path, or let `send` bring the photos there and change the paths.
+
+Fly the example. It has a flight for the repeat photos, a later one with one defect grown and one photo too dark, and a photo taken again. It needs no drone and no card:
+
+```sh
+python examples/drone_loop.py
+```
+
+Where the calls go:
+
+| System | `expect` | `taken` |
+| --- | --- | --- |
+| MAVLink | on [`CAMERA_IMAGE_CAPTURED`](https://mavlink.io/en/messages/common.html#CAMERA_IMAGE_CAPTURED) with `capture_result` 1. Its `image_index` is the `shot` | when the file at its `file_url` is downloaded |
+| MAVSDK-Python | on an item of `camera.capture_info()` with `is_success`. Its `index` is the `shot` | when the file at its `file_url` is downloaded |
+| DJI dock, Cloud API | with the file: find the stop from its name, or from the time it was taken | on [`file_upload_callback`](https://developer.dji.com/doc/cloud-api-tutorial/en/api-reference/dock-to-cloud/mqtt/dock/file.html), when the file is downloaded from the storage |
+| Anything else | with the file | when the file is in a folder, for example after landing |
+
+With MAVLink and MAVSDK, wait for the message of a photo before you take the next one: then you know which stop it belongs to. These lines come from the documentation of the systems. None of them was flown with this package.
+
+What to do with an answer while the drone is still there: `not_measured` means take another photo, closer or in better light. `growth_alarm` means take more photos for the inspector. `error` means that nothing was measured: read `reason`. The others need nothing during the flight. The full list is [below](#read-the-result).
+
 ## Read the result
 
 | `status` | Meaning | What to do |
@@ -135,16 +184,16 @@ In your own program, `defect_growth.service.Service("sites").handle(request)` ta
 
 ## Limits
 
-- Checked with both networks on Windows with an RTX 5090 laptop card, Python 3.12, PyTorch 2.11.0 and `transformers` 5.27: `examples/synthetic.py --real` gives +0.9 % and +49.9 %, and 50 pairs of drone photos give the same changes as the research code from which this package was made. On another computer the same pair can give a slightly different change (up to 5 percentage points in 18 pairs, below 1 in 12 of them), so measure the repeat pairs and the later pairs on the same one. Linux was used for the research code only, and the MQTT service was tested with one local broker.
+- Checked with both networks on Windows with an RTX 5090 laptop card, Python 3.12, PyTorch 2.11.0 and `transformers` 5.27: `examples/synthetic.py --real` gives +0.9 % and +49.9 %, and 50 pairs of drone photos give the same changes as the research code from which this package was made. On another computer the same pair can give a slightly different change (up to 5 percentage points in 18 pairs, below 1 in 12 of them), so measure the repeat pairs and the later pairs on the same one. Linux was used for the research code only, and the MQTT service was tested with one local broker. `DroneLink` was tested with a stand-in for the drone, through a local broker and with stand-ins for the networks. It has not been flown.
 - An alarm is a candidate for inspection. It is not a rate of deterioration and not a safety decision.
 - The method was tested on photographs in which nothing had grown, and on the same photographs with simulated growth. It was **never tested on real growth with an independent reference**.
 - It is made for areas: spalling, exposed rebar, corrosion. **Hairline cracks cannot be measured** with it.
 - New damage beside the old extent can be measured too small.
-- Take the later photo from **about the same distance and in similar light**. In a trial on a building, all 50 pairs flown the same way were measured. Of 73 pairs with the second photo taken from 1.7 to 4.8 times the distance and into dusk, 15 were refused and 6 lost the outline, and no useful alarm level was left.
+- Take the later photo from **about the same distance and in similar light**. In a trial on a building, all 50 pairs of photos from one flight were measured. Of 73 pairs with a second flight at 1.7 to 4.8 times the distance and into dusk, 15 were refused and 6 lost the outline, and no useful alarm level was left. A second flight that matched the first was not tested.
 - Draw the box on **one flat face**. On an edge or a slab that sticks out, the outline can run onto the next face when the direction changes, and this looks like growth.
 - It sees the visible area only, not the depth.
 - Not tested on Jetson. RoMa v2 asks for `fused-local-corr` on Linux, which has no ARM build, so the install command above fails there. The package is optional: install PyTorch, `torchvision`, `einops`, `pillow`, `rich`, `tqdm` and `transformers`, then RoMa v2 with `pip install --no-deps`.
-- Speed and memory: about 3 seconds for a pair of 12-megapixel photos and up to 11 GiB on the laptop card above (PyTorch for Windows is built without flash attention). On Linux with an RTX 4090 the registration alone took about 2 seconds and 3.6 GiB.
+- Speed and memory: about 3 seconds for a pair of 12-megapixel photos and up to 12 GiB on the laptop card above (PyTorch for Windows is built without flash attention). On Linux with an RTX 4090 the registration alone took about 2 seconds and 3.6 GiB.
 
 ## Tests
 
