@@ -56,6 +56,10 @@ class Matcher:
             d[k], d[f"{k}_cert"] = np.float32(to.reshape(L, L, 2)), np.float32(z.reshape(L, L))
         return d
 
+    def encoder(self):
+        """Return the frozen visual backbone used for optional excess-extrapolation checks."""
+        return self.net.f.eval()
+
 
 class Tracker:
     """SAM 2.1 (hiera-large): outline from a box in the first picture, carried into the next."""
@@ -83,6 +87,29 @@ class Tracker:
             first = self.m(inference_session=s, frame_idx=0)
             later = [r for r in self.m.propagate_in_video_iterator(s) if r.frame_idx > 0]
             return [self._mask(r.pred_masks) for r in [first, *later]]
+
+    def predict_box(self, frame_early_bgr, frame_late_bgr, box_xyxy):
+        """Outline the defect in frame_early_bgr from a box prompt and propagate to frame_late_bgr."""
+        early, late = self([frame_early_bgr, frame_late_bgr], box_xyxy)
+        return early, late
+
+    def predict_mask(self, frame_early_bgr, frame_late_bgr, mask_early):
+        """Propagate a binary mask prompt on frame_early_bgr into frame_late_bgr."""
+        mask_u8 = np.asarray(mask_early, dtype=np.uint8)
+        with self.t.inference_mode():
+            s = self.p.init_video_session(
+                video=[_rgb(frame_early_bgr), _rgb(frame_late_bgr)],
+                inference_device=self.dev,
+                dtype=self.t.float32,
+            )
+            self.p.add_inputs_to_inference_session(
+                s, frame_idx=0, obj_ids=1, input_masks=[mask_u8]
+            )
+            _ = self.m(inference_session=s, frame_idx=0)
+            later = [r for r in self.m.propagate_in_video_iterator(s) if r.frame_idx > 0]
+            if not later:
+                return np.zeros(mask_u8.shape, dtype=bool)
+            return self._mask(later[0].pred_masks)
 
     def _mask(self, logits):
         size = [[N, N]]
