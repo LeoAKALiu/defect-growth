@@ -11,9 +11,9 @@ No camera positions, no 3D model, no markers and no training are needed. The pho
 3. **One outline.** SAM 2.1 outlines the defect once, in the earlier photo, and carries that outline into the later one. So both areas follow one decision about where the defect ends.
 4. **Alarm level.** Pairs taken on the same day, where nothing has grown, show how large the false changes are on your structure. Only a change above that level is reported as growth.
 
-## New in v0.3.0: Dual-view re-measurement, holdout calibration, and pixel bounds
+## New in v0.3.0: CoDVR (Conformal Dual-View Re-measurement)
 
-Version `0.3.0` adds the full open-source implementation accompanying the Chinese journal manuscript (*Journal of Building Structures*, "Intelligent Construction" column, in preparation):
+Version `0.3.0` adds the full open-source implementation of **CoDVR (Conformal Dual-View Re-measurement)** accompanying the Chinese journal manuscript (*Journal of Building Structures*, "Intelligent Construction" column, in preparation):
 
 - **`defect_growth.dual`**: Illumination/texture discrepancy maps, texture-guided proposal, smooth illumination neutralization, multi-scale log-contrast re-propagation, shift-tolerant edge mismatch `D`, local texture excess `M`, excess-extrapolation gate (optional frozen visual encoder excess `E`), and consistent-shrinkage reverse localization returning both persistent (`F = A union G`) and observed-overlap (`F_0 = (A intersect L) union G`) masks.
 - **`defect_growth.calibration`**: Undirected ratios with missing values retained as `+inf`, finite-sample split-conformal alarm limits, within-structure holdout modes (`loo`, `photo_disjoint`, `connected_component`), and decoupled alarm classification (`confirmed_alarm`, `pending_review`, `negative_exceedance`, `within_limit`, `undecidable`).
